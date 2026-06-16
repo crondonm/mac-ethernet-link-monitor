@@ -1,0 +1,64 @@
+#!/bin/bash
+# install.sh — install link-monitor as a per-user LaunchAgent so it watches your
+# interface continuously and restarts at login.
+#
+# Usage:   ./install.sh [IFACE] [INTERVAL_SEC] [REMIND_SEC]
+#   IFACE         interface to watch              (default: en0)
+#   INTERVAL_SEC  seconds between checks          (default: 5)
+#   REMIND_SEC    re-remind every N s while down  (default: 300)
+#
+# Find your interface with:  networksetup -listallhardwareports   (or  ifconfig)
+set -euo pipefail
+
+IFACE="${1:-en0}"
+INTERVAL="${2:-5}"
+REMIND="${3:-300}"
+
+SRC_DIR="$(cd "$(dirname "$0")" && pwd)"
+BIN_DIR="$HOME/bin"
+SCRIPT_DST="$BIN_DIR/link-monitor.sh"
+LABEL="com.$(id -un).linkmonitor.$IFACE"
+PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
+STATE_DIR="$HOME/.link-monitor"
+
+mkdir -p "$BIN_DIR" "$HOME/Library/LaunchAgents" "$STATE_DIR"
+install -m 0755 "$SRC_DIR/link-monitor.sh" "$SCRIPT_DST"
+
+cat > "$PLIST" <<PLIST_EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>$LABEL</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>$SCRIPT_DST</string>
+        <string>$IFACE</string>
+        <string>$INTERVAL</string>
+        <string>$REMIND</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <key>StandardOutPath</key>
+    <string>$STATE_DIR/$IFACE.out</string>
+    <key>StandardErrorPath</key>
+    <string>$STATE_DIR/$IFACE.err</string>
+</dict>
+</plist>
+PLIST_EOF
+
+plutil -lint "$PLIST" >/dev/null
+launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
+launchctl bootstrap "gui/$(id -u)" "$PLIST"
+
+echo "Installed and running: $LABEL"
+echo "  watching $IFACE  (check every ${INTERVAL}s, remind every ${REMIND}s while down)"
+echo "  script:  $SCRIPT_DST"
+echo "  log:     $STATE_DIR/$IFACE.log"
+echo
+echo "Tip: the first alert dialog will ask macOS for permission to control your"
+echo "computer / send events — allow it so the popup can appear."

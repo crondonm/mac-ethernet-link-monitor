@@ -1,0 +1,21 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+.fseventsd
+
+# Runtime output — state and logs live in ~/.link-monitor, but ignore these in
+# case anyone runs the script from inside the repo while testing.
+*.log
+*.out
+*.err
+.link-monitor/
+
+# Editors / tooling
+.vscode/
+.idea/
+*.swp
+*~
