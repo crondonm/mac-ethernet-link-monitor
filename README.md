@@ -52,6 +52,20 @@ networksetup -listallhardwareports     # human-readable names → device (enX)
 ifconfig                               # raw list; look for "status: active"
 ```
 
+> **USB adapters — pin by name, not number.** A USB Ethernet adapter's `enX`
+> number can change when you replug it or reboot, which would leave the monitor
+> watching the wrong device. To avoid that, install with the **hardware-port
+> name** instead of the number — quoted exactly as
+> `networksetup -listallhardwareports` prints it:
+>
+> ```bash
+> ./install.sh "USB 10/100/1000 LAN"
+> ```
+>
+> The monitor re-resolves that name to its current `enX` on every check, so it
+> keeps tracking the adapter across re-enumerations. (A plain device like `en7`
+> still works and skips the lookup.)
+
 The first time an alert fires, macOS may ask for permission to control your
 computer / send events — **allow it** so the dialog can appear.
 
@@ -63,7 +77,7 @@ computer / send events — **allow it** so the dialog can appear.
 
 | Arg | Default | Meaning |
 |---|---|---|
-| `IFACE` | `en0` | interface to watch |
+| `IFACE` | `en0` | interface to watch — a device (`en7`) or a quoted hardware-port name (`"USB 10/100/1000 LAN"`) |
 | `INTERVAL_SEC` | `5` | seconds between link checks |
 | `REMIND_SEC` | `300` | re-remind every N seconds while still down (`0` = never repeat) |
 

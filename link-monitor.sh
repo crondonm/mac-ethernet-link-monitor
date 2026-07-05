@@ -4,6 +4,11 @@
 #
 # Usage:   link-monitor.sh [IFACE] [INTERVAL_SEC] [REMIND_SEC]
 #   IFACE         interface to watch                   (default: en0)
+#                 — a BSD device (en7) OR a hardware-port name you can quote,
+#                   e.g. "USB 10/100/1000 LAN". A port name is re-resolved to its
+#                   current enX every check, so a USB adapter that re-enumerates
+#                   to a different device number is still tracked. List names with
+#                   `networksetup -listallhardwareports`.
 #   INTERVAL_SEC  seconds between checks               (default: 5)
 #   REMIND_SEC    re-remind every N s while down       (default: 300; 0 = no repeat)
 #
@@ -20,16 +25,20 @@
 # is the only dependency-free way to get real clickable buttons without shipping
 # a signed .app.
 #
-# State + logs:  ~/.link-monitor/<iface>.log
+# State + logs:  ~/.link-monitor/<iface>.log   (a hardware-port name is slugged
+#                for filenames, e.g. "USB 10/100/1000 LAN" -> USB_10_100_1000_LAN)
 
-IFACE="${1:-en0}"
+IFACE="${1:-en0}"                       # BSD device (en7) OR hardware-port name
 INTERVAL="${2:-5}"
 REMIND="${3:-300}"
 SNOOZE_MIN="${SNOOZE_MIN:-30}"          # how long the "Snooze" button silences for
 CTL="$HOME/.link-monitor"               # per-user state dir
-LOG="$CTL/$IFACE.log"
-SNOOZE_F="$CTL/$IFACE.snooze_until"      # epoch seconds; reminders silent until then
-MUTE_F="$CTL/$IFACE.muted"              # presence = silent until the link reconnects
+# A hardware-port name may contain spaces/slashes that can't go in a filename, so
+# slug the target for the log and marker files (a plain device like en7 is unchanged).
+SLUG="$(printf '%s' "$IFACE" | tr -c 'A-Za-z0-9._-' '_' | sed 's/__*/_/g; s/^_//; s/_$//')"
+LOG="$CTL/$SLUG.log"
+SNOOZE_F="$CTL/$SLUG.snooze_until"       # epoch seconds; reminders silent until then
+MUTE_F="$CTL/$SLUG.muted"               # presence = silent until the link reconnects
 mkdir -p "$CTL"
 
 ts() { date "+%Y-%m-%d %H:%M:%S"; }
@@ -63,10 +72,27 @@ OSA
   esac
 }
 
+# resolve_iface: map the watch target to its current BSD device name and print it
+# (nothing if the device isn't present). IFACE may be a device (en7) or a
+# hardware-port name ("USB 10/100/1000 LAN"); re-resolving every poll means a USB
+# adapter that re-enumerates to a different enX is still tracked, and pinning by
+# port name never watches the wrong device after a reshuffle.
+resolve_iface() {
+  # Already a present BSD device → use as-is (skips the networksetup lookup).
+  if printf '%s' "$IFACE" | grep -qE '^[a-z][a-z0-9]*[0-9]$' && /sbin/ifconfig "$IFACE" >/dev/null 2>&1; then
+    printf '%s' "$IFACE"; return
+  fi
+  # Otherwise treat it as a hardware-port name and find its device.
+  /usr/sbin/networksetup -listallhardwareports 2>/dev/null | awk -v want="$IFACE" '
+    /^Hardware Port: / { sub(/^Hardware Port: /, ""); port = $0 }
+    /^Device: /        { sub(/^Device: /, "");        if (port == want) { print; exit } }'
+}
+
 link_state() {  # -> up | down | gone
-  if ! /sbin/ifconfig "$IFACE" >/dev/null 2>&1; then
+  local dev; dev="$(resolve_iface)"
+  if [ -z "$dev" ]; then
     echo gone
-  elif /sbin/ifconfig "$IFACE" 2>/dev/null | grep -q "status: active"; then
+  elif /sbin/ifconfig "$dev" 2>/dev/null | grep -q "status: active"; then
     echo up
   else
     echo down
